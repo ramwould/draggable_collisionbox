@@ -60,11 +60,27 @@ var _label_alpha := LABEL_DEFAULT
 var _outline_alpha := LABEL_OUTLINE_ALPHA
 var _font : DynamicFont
 
+const DRAGGABLE_HITBOX_SETTINGS := preload("res://addons/draggable_collisionbox/DraggableHitboxMenu.tscn")
+var panel_instance
+var settings := {}
+var saved_settings = get_editor_interface().get_editor_settings()
+
 func _enter_tree() -> void:
+	panel_instance = DRAGGABLE_HITBOX_SETTINGS.instance()
+	panel_instance.set_plugin(self)
+	
+	add_control_to_dock(EditorPlugin.DOCK_SLOT_RIGHT_BL, panel_instance)
+	settings = panel_instance.get_settings(true)
+	
 	_selection = get_editor_interface().get_selection()
 	if _selection and not _selection.is_connected("selection_changed", self, "_on_selection_changed"):
 		_selection.connect("selection_changed", self, "_on_selection_changed")
 	get_editor_interface().get_inspector().connect("property_edited", self, "_on_property_changed")
+	for node in panel_instance.scroll_obj.get_children():
+		if node is CheckBox:
+			node.connect("toggled", self, "_on_property_changed")
+		if node is SpinBox:
+			node.connect("value_changed", self, "_on_property_changed")
 	
 	_font = DynamicFont.new()
 	_font.font_data = load("res://ui/PixeloidSans.ttf")
@@ -84,6 +100,15 @@ func _exit_tree() -> void:
 	if _selection and _selection.is_connected("selection_changed", self, "_on_selection_changed"):
 		_selection.disconnect("selection_changed", self, "_on_selection_changed")
 	get_editor_interface().get_inspector().disconnect("property_edited", self, "_on_property_changed")
+	for node in panel_instance.scroll_obj.get_children():
+		if node is CheckBox:
+			node.disconnect("toggled", self, "_on_property_changed")
+		if node is SpinBox:
+			node.disconnect("value_changed", self, "_on_property_changed")
+
+	remove_control_from_docks(panel_instance)
+	if panel_instance:
+		panel_instance.queue_free()
 		
 func handles(object: Object) -> bool:
 	return _is_collision_box(object)
@@ -108,8 +133,13 @@ func _on_property_changed(property):
 	_shift_held = false
 	_ctrl_held = false
 	_alt_held = false
+	settings = panel_instance.get_settings()
+#	print(settings)
 	update_overlays()
 
+func save_external_data():
+	panel_instance.save_settings()
+	
 func _refresh_overlay():
 	if not _prev_selection_valid:
 		yield(get_tree().create_timer(0.2), "timeout")
@@ -432,18 +462,18 @@ func _update_drag(mouse_screen: Vector2) -> void:
 			var normalized := new_to.normalized()
 			if new_to.length() == 0:
 				normalized = Vector2.ZERO
-			
-			var step 				= 0.05
-			if _alt_held: step 		= 0.01
+				
+			var step 				= settings["snapstepdir"]
+#			if _alt_held: step 		= 0.01
 			normalized = normalized.snapped( Vector2(step, step))
 			if not _ctrl_held:
-				_active.set("dir_x", str( normalized.x ).pad_decimals(1))
-				_active.set("dir_y", str( normalized.y ).pad_decimals(1))
+				_active.set("dir_x", str( normalized.x ).pad_decimals(2))
+				_active.set("dir_y", str( normalized.y ).pad_decimals(2))
 			
-			var knockback_step 				= 1
-			if _alt_held: knockback_step 	= 0.25
+			var knockback_step 				= settings["snapstepkb"]
+#			if _alt_held: knockback_step 	= 0.25
 			if not _shift_held:
-				_active.set("knockback", str(stepify(new_to.length(), knockback_step)).pad_decimals(1) )
+				_active.set("knockback", str(stepify(new_to.length(), knockback_step)).pad_decimals(2) )
 			return
 
 		_:
@@ -711,54 +741,32 @@ func _get_frame_data(o: Object) -> String:
 	
 	var n := o as Node2D
 	var text := """"""
-
-	if _dragging and _drag_mode == DragMode.MOVE_KNOCKBACK:
-		var locked_text = " (X)"
-		var t = "Knockback: "+str(n.knockback)	
-		if not n.knockback.is_valid_float():	t = "\nKnockback: Invalid (Invalid Number)"
-		if n.knockback.empty():					t = "\nKnockback: Invalid (Not Set)"
-		
-		text += t
-		if _shift_held: text += locked_text
-		
-		text += "\nDirection X: "+str(n.dir_x)
-		if _ctrl_held: text += locked_text
-		text += "\nDirection Y: "+str(n.dir_y)
-		if _ctrl_held: text += locked_text
-		
-	elif _shift_held:
-		if _dragging:
-			_label_alpha = LABEL_DRAG
-		
-		if (n.get("hits_otg") is bool) and (n.get("hits_vs_standing") is bool) and (n.get("hits_vs_grounded") is bool) and (n.get("hits_vs_aerial") is bool) and (n.get("hits_vs_dizzy") is bool):
-			if (n.hits_otg or n.hits_vs_standing or n.hits_vs_grounded or n.hits_vs_aerial or n.hits_vs_dizzy):
-				text += "\nHits VS: "
-				if n.hits_otg: 			text += "OTG, "
-				if n.hits_vs_standing: 	text += "STANDING, "
-				if n.hits_vs_grounded: 	text += "GROUNDED, "
-				if n.hits_vs_aerial: 	text += "AERIAL, "
-				if n.hits_vs_dizzy: 	text += "DIZZY, "
-				text = text.rstrip(", ")
-
-		if (n.get("hit_height") is int):
-			var display 					= "High"
-			if n.hit_height == 1: display 	= "Mid"
-			if n.hit_height == 2: display 	= "Low"
-			text += "\nHit Height: "+display
-		
-		if n.get("di_modifier") is String:
-			var t = "\nDI Mod: "+n.di_modifier
-			if not n.di_modifier.is_valid_float():		t = "\nDI Mod: Invalid (Invalid Number)"
-			if n.di_modifier.empty():					t = "\nDI Mod: Invalid (Not Set)"
+	
+	if _dragging:
+		if _drag_mode == DragMode.MOVE_KNOCKBACK:
+			var locked_text = " (X)"
+			var t = "Knockback: "+str(n.knockback)	
+			if not n.knockback.is_valid_float():	t = "\nKnockback: Invalid (Invalid Number)"
+			if n.knockback.empty():					t = "\nKnockback: Invalid (Not Set)"
+			
 			text += t
-		if n.get("sdi_modifier") is String:
-			var t = "\nSDI Mod: "+n.sdi_modifier
-			if not n.sdi_modifier.is_valid_float():		t = "\nSDI Mod: Invalid (Invalid Number)"
-			if n.sdi_modifier.empty():					t = "\nSDI Mod: Invalid (Not Set)"
-			text += t
-		
-		if n.get("followup_state"): text += "\nFollowup State: "+n.followup_state
-		
+			if _shift_held: text += locked_text
+			
+			text += "\nDirection X: "+str(n.dir_x)
+			if _ctrl_held: text += locked_text
+			text += "\nDirection Y: "+str(n.dir_y)
+			if _ctrl_held: text += locked_text
+
+	#	elif _shift_held:
+	#		if _dragging:
+	#			_label_alpha = LABEL_DRAG
+
+		elif _drag_mode in [DragMode.MOVE, DragMode.RESIZE_B, DragMode.RESIZE_BL, DragMode.RESIZE_BR, DragMode.RESIZE_L, DragMode.RESIZE_R, DragMode.RESIZE_T, DragMode.RESIZE_TL, DragMode.RESIZE_TR]:
+			text += "\nPosition X: "+str(n.x)
+			text += "\nPosition Y: "+str(n.y)
+			text += "\nWidth: "+str(n.width)
+			text += "\nHeight: "+str(n.height)
+			
 	else:
 		if _dragging:
 			_label_alpha = LABEL_DRAG
@@ -801,41 +809,73 @@ func _get_frame_data(o: Object) -> String:
 		if n.get("minimum_damage"): min_damage = n.minimum_damage
 		if n.get("damage_in_combo"): damage_in_combo = n.damage_in_combo
 		
-		if damage > 0:
+		if damage > 0 and settings["damage"]:
 			text += "\nDamage: "+str(damage)
 			if min_damage > 0: text += " (Min. Damage: "+str(min_damage)+")"
 			if damage_in_combo > -1: text += " (In Combo: "+str(damage_in_combo)+")"
 			
-		if (n.get("damage_proration") is int): text += "\nPRT: "+str(n.damage_proration)
+		if (n.get("damage_proration") is int) and settings["proration"]: text += "\nPRT: "+str(n.damage_proration)
 		
-		if (n.get("knockback") is String): 
+		if (n.get("knockback") is String and settings["knockback"]): 
 			var t = "\nKnockback: "+str(n.knockback)	
 			if n.knockback.empty():					t = "\nKnockback: Invalid (Not Set)"
 			if not n.knockback.is_valid_float():	t = "\nKnockback: Invalid (Invalid Number)"
 			text += t
 			text += " (x: "+str(n.dir_x)
 			text += ", y: "+str(n.dir_y)+")"
+
+		if n.get("di_modifier") is String and settings["dimod"]:
+			var t = "\nDI Mod: "+n.di_modifier
+			if not n.di_modifier.is_valid_float():		t = "\nDI Mod: Invalid (Invalid Number)"
+			if n.di_modifier.empty():					t = "\nDI Mod: Invalid (Not Set)"
+			text += t
+		if n.get("sdi_modifier") is String and settings["dimod"]:
+			var t = "\nSDI Mod: "+n.sdi_modifier
+			if not n.sdi_modifier.is_valid_float():		t = "\nSDI Mod: Invalid (Invalid Number)"
+			if n.sdi_modifier.empty():					t = "\nSDI Mod: Invalid (Not Set)"
+			text += t
 			
-		if (n.get("group") is int): text += "\nGroup: "+str(n.group)	
+		if (n.get("group") is int) and settings["group"]: text += "\nGroup: "+str(n.group)	
 		
 		if (n.get("cancellable")) is bool and (n.get("block_cancel_allowed")) is bool and (n.get("block_punishable")) is bool and (n.get("guard_break")) is bool and (n.get("parriable")) is bool:
-			var t := []
-			if n.cancellable:			t.append("HIT CANCEL")
-			if n.block_cancel_allowed: 	t.append("BLK CANCEL")
-			if n.block_punishable:		t.append("BLK PUNISH")
-			var gb_prt = ""
-			if n.get("guard_break_proration") is int:
-				gb_prt = " (PRT: "+str( n.guard_break_proration )+")"
-			if n.guard_break:			t.append("GUARDBREAK"+gb_prt)
-			if not n.parriable: 		t.append("UNPARRIABLE")
-			
-			if not t.empty():
-				text += "\n" + ", ".join(t)
+			if settings["cancel"]:
+				var t := []
+				if n.cancellable:			t.append("HIT CANCEL")
+				if n.block_cancel_allowed: 	t.append("BLK CANCEL")
+				if n.block_punishable:		t.append("BLK PUNISH")
+				var gb_prt = ""
+				if n.get("guard_break_proration") is int:
+					gb_prt = " (PRT: "+str( n.guard_break_proration )+")"
+				if n.guard_break:			t.append("GUARDBREAK"+gb_prt)
+				if not n.parriable: 		t.append("UNPARRIABLE")
+				
+				if not t.empty():
+					text += "\n" + ", ".join(t)
 
-		if (n.get("plus_frames")) is int: text += "\nBlock Frames: "+str(n.plus_frames)
+		if (n.get("plus_frames")) is int and settings["blockframes"]: text += "\nBlock Frames: "+str(n.plus_frames)
 	
-		if n.get("grounded_hit_state") and n.get("aerial_hit_state"):
+		if n.get("grounded_hit_state") and n.get("aerial_hit_state") and settings["hitstate"]:
 			var hit_state = "Hit State: "+n.grounded_hit_state+" ("+n.aerial_hit_state+")"
 			text += "\n"+hit_state
-		
+
+		if (n.get("hits_otg") is bool) and (n.get("hits_vs_standing") is bool) and (n.get("hits_vs_grounded") is bool) and (n.get("hits_vs_aerial") is bool) and (n.get("hits_vs_dizzy") is bool):
+			if (n.hits_otg or n.hits_vs_standing or n.hits_vs_grounded or n.hits_vs_aerial or n.hits_vs_dizzy):
+				if settings["hitsvs"]:
+					text += "\nHits VS: "
+					if n.hits_otg: 			text += "OTG, "
+					if n.hits_vs_standing: 	text += "STANDING, "
+					if n.hits_vs_grounded: 	text += "GROUNDED, "
+					if n.hits_vs_aerial: 	text += "AERIAL, "
+					if n.hits_vs_dizzy: 	text += "DIZZY, "
+					text = text.rstrip(", ")
+
+		if (n.get("hit_height") is int) and settings["hitheight"]:
+			var display 					= "High"
+			if n.hit_height == 1: display 	= "Mid"
+			if n.hit_height == 2: display 	= "Low"
+			text += "\nHit Height: "+display
+				
+		if n.get("followup_state") and settings["followupstate"]: text += "\nFollowup State: "+n.followup_state
+	
 	return text
+
