@@ -184,16 +184,16 @@ func forward_canvas_gui_input(event: InputEvent) -> bool:
 				if _pick_drag_mode(event.position, rect_screen) in [DragMode.MOVE, DragMode.MOVE_RAY, DragMode.MOVE_KNOCKBACK]:
 					_label_alpha = LABEL_HOVER
 					_outline_alpha = LABEL_HOVER_OUTLINE_ALPHA
-				else: 
+				else:
 					_label_alpha = LABEL_DEFAULT
 					_outline_alpha = LABEL_OUTLINE_ALPHA
 			
 			if _is_collision_box(_active):
-				if _active.position != Vector2.ZERO: 
+				if _active.position != Vector2.ZERO:
 					_active.position = Vector2.ZERO
-				if _active.scale != Vector2.ONE: 
+				if _active.scale != Vector2.ONE:
 					_active.scale = Vector2.ONE
-				if _active.rotation != 0: 
+				if _active.rotation != 0:
 					_active.rotation = 0
 					
 			update_overlays()
@@ -739,15 +739,18 @@ func _get_frame_data(o: Object) -> String:
 	if not _is_collision_box(o):
 		return ""
 	
+	if not settings["all"]:
+		return ""
+		
 	var n := o as Node2D
 	var text := """"""
 	
 	if _dragging:
 		if _drag_mode == DragMode.MOVE_KNOCKBACK:
 			var locked_text = " (X)"
-			var t = "Knockback: "+str(n.knockback)	
-			if not n.knockback.is_valid_float():	t = "\nKnockback: Invalid (Invalid Number)"
-			if n.knockback.empty():					t = "\nKnockback: Invalid (Not Set)"
+			var 									t = "Knockback: "+n.knockback
+			if not n.knockback.is_valid_float():	t = "Knockback: Invalid (Invalid Number)"
+			if n.knockback.empty():					t = "Knockback: Invalid (Not Set)"
 			
 			text += t
 			if _shift_held: text += locked_text
@@ -762,8 +765,8 @@ func _get_frame_data(o: Object) -> String:
 	#			_label_alpha = LABEL_DRAG
 
 		elif _drag_mode in [DragMode.MOVE, DragMode.RESIZE_B, DragMode.RESIZE_BL, DragMode.RESIZE_BR, DragMode.RESIZE_L, DragMode.RESIZE_R, DragMode.RESIZE_T, DragMode.RESIZE_TL, DragMode.RESIZE_TR]:
-			text += "\nPosition X: "+str(n.x)
-			text += "\nPosition Y: "+str(n.y)
+			text += "\nPos. X: "+str(n.x)
+			text += "\nPos. Y: "+str(n.y)
 			text += "\nWidth: "+str(n.width)
 			text += "\nHeight: "+str(n.height)
 			
@@ -813,47 +816,115 @@ func _get_frame_data(o: Object) -> String:
 			text += "\nDamage: "+str(damage)
 			if min_damage > 0: text += " (Min. Damage: "+str(min_damage)+")"
 			if damage_in_combo > -1: text += " (In Combo: "+str(damage_in_combo)+")"
+		
+		if settings["hitstun"]:
+			if (n.get("hitstun_ticks") is int) and (n.get("combo_hitstun_ticks") is int) and (n.get("knockdown_extends_hitstun") is bool) and (n.get("knockdown") is bool):
+				var j = []
+				if n.knockdown_extends_hitstun and n.knockdown:
+					j.append("Hitstun: INF UNTIL KNOCKDOWN")
+					
+				elif n.hitstun_ticks > -1:
+					j.append("Hitstun: "+str(n.hitstun_ticks)+"f")
+					if n.combo_hitstun_ticks > -1:
+						j.append("(In Combo: "+str(n.combo_hitstun_ticks)+"f)")
+				
+				if not j.empty():
+					text += "\n" + " ".join(j)
+					var IGNORE_STATES = [Hitbox.HitboxType.NoHitstun, Hitbox.HitboxType.ThrowHit, Hitbox.HitboxType.Detect, Hitbox.HitboxType.Flip]
+					if (n.get("hitbox_type") is int):
+						if n.hitbox_type in IGNORE_STATES:
+							text += " (IGNORED BY HITBOX TYPE)"
+					
+#		Hitbox.new().combo_victim_hitlag
+		var hitlag = -1
+		var v_hitlag = -1
+		var v_combo_hitlag = -1
+		if (n.get("hitlag_ticks") is int): hitlag = n.hitlag_ticks
+		if (n.get("victim_hitlag") is int): v_hitlag = n.victim_hitlag
+		if (n.get("combo_victim_hitlag") is int): v_combo_hitlag = n.combo_victim_hitlag
+		
+		if settings["hitlag"]:
+			var h = []
+			if v_hitlag == -1:
+				v_hitlag = hitlag
+				
+			if hitlag > -1:
+				h.append("Hitlag: "+str(hitlag)+"f")
+				
+			if v_hitlag >= -1:
+				if h.empty():
+					if v_hitlag > -1:
+						h.append("Victim Hitlag: "+str(v_hitlag)+"f")
+				else:
+					h.append("(V. Hitlag: "+str(v_hitlag)+"f)")
 			
+			if v_combo_hitlag > -1:
+				if h.empty():
+					h.append("Victim Hitlag In Combo: "+str(v_combo_hitlag)+"f")
+				else:
+					h.append("(V. Hitlag In Combo: "+str(v_combo_hitlag)+"f)")
+				
+			if not h.empty():
+				text += "\n"+" : ".join(h)
+				
+		if (n.get("plus_frames")) is int and settings["blockframes"]: 
+#			if n.plus_frames != 0:
+				text += "\nBlock Frames: "+str(n.plus_frames)+"f"
+				
 		if (n.get("damage_proration") is int) and settings["proration"]: text += "\nPRT: "+str(n.damage_proration)
 		
 		if (n.get("knockback") is String and settings["knockback"]): 
-			var t = "\nKnockback: "+str(n.knockback)	
+			var 									t = "\nKnockback: "+n.knockback	
 			if n.knockback.empty():					t = "\nKnockback: Invalid (Not Set)"
 			if not n.knockback.is_valid_float():	t = "\nKnockback: Invalid (Invalid Number)"
 			text += t
 			text += " (x: "+str(n.dir_x)
 			text += ", y: "+str(n.dir_y)+")"
-
-		if n.get("di_modifier") is String and settings["dimod"]:
-			var t = "\nDI Mod: "+n.di_modifier
-			if not n.di_modifier.is_valid_float():		t = "\nDI Mod: Invalid (Invalid Number)"
-			if n.di_modifier.empty():					t = "\nDI Mod: Invalid (Not Set)"
-			text += t
-		if n.get("sdi_modifier") is String and settings["dimod"]:
-			var t = "\nSDI Mod: "+n.sdi_modifier
-			if not n.sdi_modifier.is_valid_float():		t = "\nSDI Mod: Invalid (Invalid Number)"
-			if n.sdi_modifier.empty():					t = "\nSDI Mod: Invalid (Not Set)"
-			text += t
-			
-		if (n.get("group") is int) and settings["group"]: text += "\nGroup: "+str(n.group)	
 		
-		if (n.get("cancellable")) is bool and (n.get("block_cancel_allowed")) is bool and (n.get("block_punishable")) is bool and (n.get("guard_break")) is bool and (n.get("parriable")) is bool:
-			if settings["cancel"]:
+		if settings["dimod"]:
+			if n.get("di_modifier") is String:
+				var 										t = "\nDI Mod: "+n.di_modifier
+				if not n.di_modifier.is_valid_float():		t = "\nDI Mod: Invalid (Invalid Number)"
+				if n.di_modifier.empty():					t = "\nDI Mod: Invalid (Not Set)"
+				text += t
+			if n.get("sdi_modifier") is String:
+				var 										t = "\nSDI Mod: "+n.sdi_modifier
+				if not n.sdi_modifier.is_valid_float():		t = "\nSDI Mod: Invalid (Invalid Number)"
+				if n.sdi_modifier.empty():					t = "\nSDI Mod: Invalid (Not Set)"
+				text += t
+			
+		if settings["group"]:
+			if (n.get("group") is int): 
+				text += "\nGroup: "+str(n.group)
+				
+				if (n.get("priority") is int): 
+					var 					t = " (Priority: "+str(n.priority)+")"
+					if n is ThrowBox: 		t = " (Priority: 9999 (ThrowBox))"
+					text += t
+					
+		if settings["cancel"]:
+			if (n.get("cancellable")) is bool and (n.get("block_cancel_allowed")) is bool and (n.get("block_punishable")) is bool and (n.get("guard_break")) is bool and (n.get("parriable")) is bool:
 				var t := []
 				if n.cancellable:			t.append("HIT CANCEL")
 				if n.block_cancel_allowed: 	t.append("BLK CANCEL")
 				if n.block_punishable:		t.append("BLK PUNISH")
 				var gb_prt = ""
-				if n.get("guard_break_proration") is int:
+				if (n.get("guard_break_proration") is int) and settings["proration"]:
 					gb_prt = " (PRT: "+str( n.guard_break_proration )+")"
 				if n.guard_break:			t.append("GUARDBREAK"+gb_prt)
 				if not n.parriable: 		t.append("UNPARRIABLE")
 				
 				if not t.empty():
 					text += "\n" + ", ".join(t)
+							
+#		Hitbox.new().pushback_x
+		if settings["pushback"]:
+			if n.get("pushback_x") is String:
+				var 										t = "\nPushback: "+n.pushback_x
+				if not n.pushback_x.is_valid_float():		t = "\nPushback: Invalid (Invalid Number)"
+				if n.pushback_x.empty():					t = "\nPushback: Invalid (Not Set)"
+				text += t
 
-		if (n.get("plus_frames")) is int and settings["blockframes"]: text += "\nBlock Frames: "+str(n.plus_frames)
-	
 		if n.get("grounded_hit_state") and n.get("aerial_hit_state") and settings["hitstate"]:
 			var hit_state = "Hit State: "+n.grounded_hit_state+" ("+n.aerial_hit_state+")"
 			text += "\n"+hit_state
